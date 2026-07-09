@@ -15,6 +15,14 @@
 #ifndef _TFT_eSPIH_
 #define _TFT_eSPIH_
 
+/* ESP32-C3 (XR1) has no TFT display — skip the entire library */
+#if defined(ARDUINO_ESP32C3_DEV)
+class TFT_eSPI { public: void init(int,int){} void fillScreen(int){} };
+#define TFT_BLACK 0
+#define TFT_WHITE 0xFFFF
+#define TFT_NAVY 0
+#else /* !ARDUINO_ESP32C3_DEV */
+
 #define TFT_ESPI_VERSION "1.4.5"
 
 //#define ESP32 //Just used to test ESP32 options
@@ -548,6 +556,12 @@ uint8_t serial;
 uint8_t overlap;
 
 #if defined (ESP32)
+  #ifndef VSPI
+  #define VSPI FSPI
+  #endif
+  #ifndef HSPI
+  #define HSPI FSPI
+  #endif
   #if defined (USE_HSPI_PORT)
     uint8_t  port = HSPI;
   #else
@@ -919,4 +933,6 @@ class TFT_eSPI : public Print {
 // Load the Sprite Class
 #include "Extensions/Sprite.h"
 
-#endif
+#endif /* !ARDUINO_ESP32C3_DEV */
+
+#endif /* _TFT_eSPIH_ (moved closing #endif here) */

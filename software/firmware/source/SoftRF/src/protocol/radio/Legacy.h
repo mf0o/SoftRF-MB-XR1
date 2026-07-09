@@ -50,7 +50,7 @@
 #define ADSL_ID_BYTE_1   0xE4
 #define ADSL_ID_BYTE_2   0x96
 
-#define LEGACY_AIR_TIME        5 /* in ms */
+#define LEGACY_AIR_TIME        50 /* in ms - timeout: 50*1000>>8 = 195ms; actual TX ~5ms */
 
 #define LEGACY_TX_INTERVAL_MIN 600 /* in ms */
 #define LEGACY_TX_INTERVAL_MAX 1400

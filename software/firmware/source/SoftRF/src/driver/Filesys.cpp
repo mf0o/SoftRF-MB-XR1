@@ -46,6 +46,14 @@ bool SD_is_mounted = false;    // even if not using SD card can check this
 #include "OLED.h"
 #include "../protocol/data/IGC.h"
 
+/* VSPI/HSPI are original ESP32 dual-bus constants; C3 has one bus (FSPI=0) */
+#ifndef VSPI
+#define VSPI FSPI
+#endif
+#ifndef HSPI
+#define HSPI FSPI
+#endif
+
 SPIClass SD_VSPI = SPIClass(VSPI);  // for the SD card sharing the bus with LORA
 SPIClass SD_HSPI = SPIClass(HSPI);  // for a separate SPI bus for the SD card
 

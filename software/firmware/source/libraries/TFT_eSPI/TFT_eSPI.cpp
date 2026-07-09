@@ -15,6 +15,7 @@
 
 
 #include "TFT_eSPI.h"
+#if !defined(ARDUINO_ESP32C3_DEV) /* entire .cpp excluded on C3 — no TFT on XR1 */
 
 #if defined (ESP32)
   #if !defined (ESP32_PARALLEL)
@@ -5369,3 +5370,5 @@ void TFT_eSPI::getSetup(setup_t &tft_settings)
 
 ////////////////////////////////////////////////////////////////////////////////////////
 
+
+#endif /* !ARDUINO_ESP32C3_DEV */

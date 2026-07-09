@@ -4,7 +4,7 @@
  *
  * Author: Linar Yusupov, linar.r.yusupov@gmail.com
  *
- * Web: http://github.com/lyusupov/SoftRF
+ * Web: http://github.com/lyusupov/SoftRF/Users/mfoo/Documents/Arduino/moshe-braner-SoftRF/software/firmware/source/SoftRF/SoftRF.ino
  *
  * Credits:
  *   Arduino core for ESP8266 is developed/supported by ESP8266 Community (support-esp8266@esp8266.com)
@@ -87,6 +87,7 @@
 #include "src/driver/Battery.h"
 #include "src/driver/Filesys.h"
 #include "src/protocol/data/MAVLink.h"
+#include "src/protocol/data/Vario.h"
 #include "src/protocol/data/GDL90.h"
 #include "src/protocol/data/NMEA.h"
 #include "src/protocol/data/IGC.h"
@@ -303,10 +304,13 @@ Serial.println(ESP.getFreePsram());
   if (settings->mode == SOFTRF_MODE_UAV) {
     Serial.begin(57600);
     MAVLink_setup();
-    ThisAircraft.aircraft_type = AIRCRAFT_TYPE_UAV;  
+    ThisAircraft.aircraft_type = AIRCRAFT_TYPE_UAV;
   }  else
 #endif /* EXCLUDE_MAVLINK */
-  {
+  if (settings->mode == SOFTRF_MODE_VARIO) {
+    Vario_setup();
+    ThisAircraft.aircraft_type = settings->acft_type;
+  } else {
     hw_info.gnss = GNSS_setup();
     ThisAircraft.aircraft_type = settings->acft_type;
   }
@@ -433,7 +437,9 @@ void shutparts()
   SoC->swSer_enableRx(false);
   Buzzer_fini();
 #if defined(ESP32)
+#if !defined(EXCLUDE_VOICE)
   Voice_fini();
+#endif
   Strobe_fini();
   Web_fini();
   NMEA_fini();
@@ -851,6 +857,79 @@ void uav()
 }
 #endif /* EXCLUDE_MAVLINK */
 
+void vario()
+{
+  PickVarioFix();
+  Vario_WiFi_check();
+
+  ThisAircraft.timestamp = now();
+
+  if (isValidVarioFix()) {
+    if (vario_pilot_name[0] != '\0')
+      strncpy(settings->callsign, vario_pilot_name, CALLSIGN_LEN - 1);
+
+    if (settings->band == RF_BAND_AUTO)
+      settings->band = calcBand(vario_data.latitude, vario_data.longitude);
+
+    /* Advance the time-tracking fields so project_this() / this_airborne() run */
+    ThisAircraft.prevtime_ms  = ThisAircraft.gnsstime_ms;
+    ThisAircraft.prevcourse   = ThisAircraft.course;
+    ThisAircraft.prevheading  = ThisAircraft.heading;
+    ThisAircraft.prevaltitude = ThisAircraft.altitude;
+    ThisAircraft.gnsstime_ms  = ref_time_ms;
+
+    ThisAircraft.latitude  = vario_data.latitude;
+    ThisAircraft.longitude = vario_data.longitude;
+    ThisAircraft.altitude  = vario_data.altitude;
+    ThisAircraft.course    = vario_data.heading;
+    ThisAircraft.speed     = vario_data.speed / _GPS_KMPH_PER_KNOT;
+    ThisAircraft.vs        = vario_data.vs * (_GPS_FEET_PER_METER * 60.0f);
+    ThisAircraft.airborne  = 1; /* $PVARIO = in the air; skip this_airborne() ramp-up */
+
+    size_t vario_tx_size = RF_Encode(&ThisAircraft, true);
+    static uint32_t last_vario_dbg = 0;
+    if (vario_tx_size > 0 || millis() > last_vario_dbg + 2000) {
+      last_vario_dbg = millis();
+      char _dbg[128];
+      snprintf(_dbg, sizeof(_dbg),
+          "[VARIO] tx=%u proto=%d air=%d lat=%.3f epoch=%lu\r\n",
+          (unsigned)vario_tx_size, (int)current_TX_protocol,
+          (int)ThisAircraft.airborne,
+          ThisAircraft.latitude, (unsigned long)OurTime);
+      Serial.print(_dbg);          /* UART0 */
+      Serial_GNSS_In.print(_dbg); /* UART1 / GPIO20-21 — whichever reaches the adapter */
+    }
+    if (vario_tx_size == 24 && current_TX_protocol == RF_PROTOCOL_LATEST) {
+      char _fdbg[96];
+      uint8_t *bp = TxBuffer;
+      snprintf(_fdbg, sizeof(_fdbg),
+          "[FLM] %lu %06X %02X%02X%02X%02X%02X%02X%02X%02X"
+          "%02X%02X%02X%02X%02X%02X%02X%02X"
+          "%02X%02X%02X%02X%02X%02X%02X%02X\r\n",
+          (unsigned long)OurTime, (unsigned)ThisAircraft.addr,
+          bp[0],bp[1],bp[2],bp[3],bp[4],bp[5],bp[6],bp[7],
+          bp[8],bp[9],bp[10],bp[11],bp[12],bp[13],bp[14],bp[15],
+          bp[16],bp[17],bp[18],bp[19],bp[20],bp[21],bp[22],bp[23]);
+      Serial.print(_fdbg);
+      Serial_GNSS_In.print(_fdbg);
+    }
+    RF_Transmit(vario_tx_size, true);
+  }
+
+  RF_Receive();
+
+  if (isTimeToExport() && isValidVarioFix()) {
+    NMEA_Export();
+    GDL90_Export();
+    D1090_Export();
+    ExportTimeMarker = millis();
+  }
+
+  NMEA_loop();
+
+  ClearExpired();
+}
+
 #if !defined(EXCLUDE_WIFI)
 void bridge()
 {
@@ -1133,6 +1212,9 @@ void loop()
 #endif /* EXCLUDE_WATCHOUT_MODE */
   case SOFTRF_MODE_GPSBRIDGE:
     gpsbridge();
+    break;
+  case SOFTRF_MODE_VARIO:
+    vario();
     break;
   default:
     normal();

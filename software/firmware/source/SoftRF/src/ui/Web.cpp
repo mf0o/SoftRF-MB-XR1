@@ -52,6 +52,7 @@ void Web_fini()     {}
 #include "../driver/Bluetooth.h"
 #include "../TrafficHelper.h"
 #include "../protocol/radio/Legacy.h"
+#include "../system/Time.h"
 //#include "../protocol/radio/FANET.h"
 #include "../protocol/data/NMEA.h"
 #include "../protocol/data/IGC.h"
@@ -340,7 +341,9 @@ void egmUpload()
 void wavUpload()   // into SPIFFS
 {
     //Serial.println(F("Replacing waves.tar in SPIFFS..."));
+#if !defined(EXCLUDE_VOICE)
     clear_waves();
+#endif
     anyUpload(false);
 }
 
@@ -613,6 +616,7 @@ void handleSettings() {
 <option %s value='%d'>GNSS Bridge</option>\
 <option %s value='%d'>UAV</option>\
 <option %s value='%d'>Bridge</option>\
+<option %s value='%d'>Vario</option>\
 </select>\
 </td>\
 </tr>"),
@@ -620,7 +624,8 @@ void handleSettings() {
   (settings->mode == SOFTRF_MODE_NORMAL ? "selected" : "") , SOFTRF_MODE_NORMAL,
   (settings->mode == SOFTRF_MODE_GPSBRIDGE ? "selected" : ""), SOFTRF_MODE_GPSBRIDGE,
   (settings->mode == SOFTRF_MODE_UAV ? "selected" : ""), SOFTRF_MODE_UAV,
-  (settings->mode == SOFTRF_MODE_BRIDGE ? "selected" : ""), SOFTRF_MODE_BRIDGE
+  (settings->mode == SOFTRF_MODE_BRIDGE ? "selected" : ""), SOFTRF_MODE_BRIDGE,
+  (settings->mode == SOFTRF_MODE_VARIO ? "selected" : ""), SOFTRF_MODE_VARIO
   );
 
   len = strlen(offset);
@@ -1371,6 +1376,7 @@ void handleRoot() {
  <table width=100%%>\
   <tr><td><h3 align=left>Most recent GNSS fix</h3></td><td>&nbsp;</td><td align=right>%s</td>\
   <tr><th align=left>UTC Time</th><td><font color=%s>(%s)</font></td><td align=right>%02d:%02d</td></tr>\
+  <tr><th align=left>RF epoch</th><td>&nbsp;</td><td align=right>%lu</td></tr>\
   <tr><th align=left>Satellites</th><td>&nbsp;</td><td align=right>%d</td></tr>\
   <tr><th align=left>Latitude</th><td>&nbsp;</td><td align=right>%s</td></tr>\
   <tr><th align=left>Longitude</th><td>&nbsp;</td><td align=right>%s</td></tr>\
@@ -1427,7 +1433,7 @@ void handleRoot() {
  "<input type=button onClick=\"location.href='/gps_reset'\" value='Reset GNSS'>" : ""),
     (isValidGNSSFix() ? (leap_seconds_valid()==1? "green" : "black") : "red"),
     (isValidGNSSFix() ? (leap_seconds_valid()==2? "leap seconds assumed" : "valid fix") : "no valid fix"),
-    hour, minute, sats, str_lat, str_lon,
+    hour, minute, (unsigned long) OurTime, sats, str_lat, str_lon,
     (isValidGNSSFix() ?
           (ThisAircraft.geoid_separation==0 ? "(above ellipsoid - MSL n.a.)"
            : "(above MSL)") : ""),
@@ -1531,11 +1537,13 @@ void handleInput() {
   // make some adjustments to settings
   Adjust_Settings();
 
-  if (SPIFFS.exists("/settingb.txt"))
-      SPIFFS.remove("/settingb.txt");
-  SPIFFS.rename("/settings.txt","/settingb.txt");
+  if (SPIFFS_is_mounted) {
+      if (SPIFFS.exists("/settingb.txt"))
+          SPIFFS.remove("/settingb.txt");
+      SPIFFS.rename("/settings.txt","/settingb.txt");
+  }
   save_settings_to_file(true);   // this also shows the new settings
-  if (! SPIFFS.exists("/settings.txt")) {   // saving the file failed
+  if (SPIFFS_is_mounted && ! SPIFFS.exists("/settings.txt")) {
       SPIFFS.rename("/settingb.txt","/settings.txt");
       server.send(500, textplain, "cannot save the new settings file");
       return;
@@ -2330,7 +2338,9 @@ void Web_setup()
   server.on ( "/format", confirmFormat );
   server.on ( "/doformat", []() {
     closeFlightLog();
+#if !defined(EXCLUDE_VOICE)
     clear_waves();
+#endif
     Serial.println(F("Formatting spiffs..."));
     SPIFFS.format();
     server.send(200, textplain, "SPIFFS cleared, suggest saving settings now!");
@@ -2479,7 +2489,9 @@ void Web_setup()
         "<html><p align=center><h3 align=center>UPDATE DONE, REBOOTING...</h3></p></html>");
 //    SoC->swSer_enableRx(true);
     Buzzer_fini();
+#if !defined(EXCLUDE_VOICE)
     Voice_fini();
+#endif
     RF_Shutdown();
     delay(1000);
     reboot_pending = true;   // will reboot 2 seconds later in Web_loop()

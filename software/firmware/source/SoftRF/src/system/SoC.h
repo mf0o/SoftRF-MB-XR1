@@ -24,6 +24,14 @@
 #include "../../SoftRF.h"
 //#include "../platform/ESP8266.h"
 #include "../platform/ESP32.h"
+
+/* ESP32-C3 has only 2 UARTs (Serial/Serial1); alias Serial2 to Serial1
+ * so Serial2-using code compiles. At runtime, has_serial2 stays false
+ * and Serial2 paths are never taken on C3. */
+#if defined(ARDUINO_ESP32C3_DEV) && !defined(Serial2)
+#define Serial2 Serial1
+#endif
+
 //#include "../platform/RPi.h"
 //#include "../platform/CC13XX.h"
 //#include "../platform/STM32.h"
@@ -94,6 +102,7 @@ enum
 	SOC_ESP32,
 	SOC_ESP32S2,
 	SOC_ESP32S3,
+	SOC_ESP32C3,
 	SOC_RPi,
 	SOC_CC13X0,
 	SOC_CC13X2,

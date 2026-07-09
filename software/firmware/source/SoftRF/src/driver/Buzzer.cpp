@@ -30,7 +30,9 @@ void  Buzzer_fini()        {}
 #include "Strobe.h"
 
 #if defined(ESP32)
+#if !defined(CONFIG_IDF_TARGET_ESP32C3)
 #include <toneAC.h>
+#endif
 #include "OLED.h"
 static uint8_t buzzer1pin = SOC_UNUSED_PIN;
 static uint8_t buzzer2pin = SOC_UNUSED_PIN;

@@ -31,10 +31,10 @@
 
 bool SPIFFS_is_mounted = false;
 
-#if !defined(CONFIG_IDF_TARGET_ESP32S2)
+#if !defined(CONFIG_IDF_TARGET_ESP32S2) && !defined(CONFIG_IDF_TARGET_ESP32C3)
 #include <esp_bt.h>
 #include <BLEDevice.h>
-#endif /* CONFIG_IDF_TARGET_ESP32S2 */
+#endif /* CONFIG_IDF_TARGET_ESP32S2, CONFIG_IDF_TARGET_ESP32C3 */
 
 #include <soc/rtc_cntl_reg.h>
 #include <soc/efuse_reg.h>
@@ -43,6 +43,26 @@ bool SPIFFS_is_mounted = false;
 #include <rom/spi_flash.h>
 #include <soc/adc_channel.h>
 #include <flashchips.h>
+
+#if ESP_IDF_VERSION_MAJOR >= 5
+#include <esp_netif.h>
+#include <esp_mac.h>
+#include <esp_flash.h>
+#endif
+
+/* IDF v5 removed ledcDetachPin(); provide compat alias */
+#if ESP_IDF_VERSION_MAJOR >= 5
+#define ledcDetachPin(pin) ledcDetach(pin)
+#endif
+
+/* IDF v5.1 renamed ESP_EXT1_WAKEUP_ALL_LOW; ESP32-C3 has no EXT1 at all */
+#ifndef ESP_EXT1_WAKEUP_ALL_LOW
+#ifdef ESP_EXT1_WAKEUP_ANY_LOW
+#define ESP_EXT1_WAKEUP_ALL_LOW ESP_EXT1_WAKEUP_ANY_LOW
+#else
+#define ESP_EXT1_WAKEUP_ALL_LOW 0
+#endif
+#endif
 
 //#include <axp20x.h>
 //#define  XPOWERS_CHIP_AXP2102
@@ -460,7 +480,11 @@ static void ESP32_setup()
   esp_err_t ret = ESP_OK;
   uint8_t null_mac[6] = {0};
 
+#if ESP_IDF_VERSION_MAJOR < 5
   ret = esp_efuse_mac_get_custom(efuse_mac);
+#else
+  ret = ESP_FAIL; /* esp_efuse_mac_get_custom removed in IDF v5; fall back to BLK0 */
+#endif
   if (ret != ESP_OK) {
       ESP_LOGE(TAG, "Get base MAC address from BLK3 of EFUSE error (%s)", esp_err_to_name(ret));
     /* If get custom base MAC address error, the application developer can decide what to do:
@@ -482,7 +506,13 @@ static void ESP32_setup()
   WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, 0);
 #endif
 
+#if ESP_IDF_VERSION_MAJOR < 5
   size_t flash_size = spi_flash_get_chip_size();
+#else
+  uint32_t _flash_sz = 0;
+  esp_flash_get_size(NULL, &_flash_sz);
+  size_t flash_size = (size_t)_flash_sz;
+#endif
   size_t min_app_size = flash_size;
 
   esp_partition_iterator_t it;
@@ -560,6 +590,10 @@ static void ESP32_setup()
     case MakeFlashId(GIGADEVICE_ID, GIGADEVICE_GD25Q64):
     default:
       hw_info.model = SOFTRF_MODEL_PRIME_MK3;
+#elif defined(CONFIG_IDF_TARGET_ESP32C3)
+    default:
+      esp32_board   = ESP32_RADIOMASTER_XR1;
+      hw_info.model = SOFTRF_MODEL_NANO;
 #else
 #error "This ESP32 family build variant is not supported!"
 #endif
@@ -578,6 +612,13 @@ static void ESP32_setup()
     esp32_board      = ESP32_S2_T8_V1_1;
 #elif defined(CONFIG_IDF_TARGET_ESP32S3)
     esp32_board      = ESP32_S3_DEVKIT;
+#elif defined(CONFIG_IDF_TARGET_ESP32C3)
+    esp32_board      = ESP32_RADIOMASTER_XR1;
+    hw_info.model    = SOFTRF_MODEL_NANO;
+    lmic_pins.nss    = SOC_GPIO_PIN_ELRS_SS;
+    lmic_pins.rst    = SOC_GPIO_PIN_ELRS_RST;
+    lmic_pins.busy   = SOC_GPIO_PIN_ELRS_BUSY;
+    lmic_pins.dio[0] = SOC_GPIO_PIN_ELRS_DIO9;
 #endif /* CONFIG_IDF_TARGET_ESP32 */
   }
 
@@ -1499,9 +1540,9 @@ static void ESP32_fini(int reason)
 
   esp_wifi_stop();
 
-#if !defined(CONFIG_IDF_TARGET_ESP32S2) && !defined(CONFIG_IDF_TARGET_ESP32S3)
+#if !defined(CONFIG_IDF_TARGET_ESP32S2) && !defined(CONFIG_IDF_TARGET_ESP32S3) && !defined(CONFIG_IDF_TARGET_ESP32C3)
   esp_bt_controller_disable();
-#endif /* CONFIG_IDF_TARGET_ESP32S2 */
+#endif /* CONFIG_IDF_TARGET_ESP32S2, CONFIG_IDF_TARGET_ESP32S3, CONFIG_IDF_TARGET_ESP32C3 */
 
   if (hw_info.model == SOFTRF_MODEL_PRIME_MK2 ||
              hw_info.model == SOFTRF_MODEL_PRIME_MK3) {
@@ -1559,8 +1600,10 @@ static void ESP32_fini(int reason)
        */
 #if   PMK2_SLEEP_MODE == 1
       /* Deep sleep with wakeup by power button click */
+#if !defined(CONFIG_IDF_TARGET_ESP32C3)
       esp_sleep_enable_ext1_wakeup(1ULL << SOC_GPIO_PIN_TBEAM_V08_PMU_IRQ,
                                  ESP_EXT1_WAKEUP_ALL_LOW);
+#endif
 #elif PMK2_SLEEP_MODE == 2
       // Cut MCU power off, PMU remains in sleep until wakeup by PEK button press
       axp_xxx.setPowerOutPut(AXP192_DCDC3, AXP202_OFF);
@@ -1607,8 +1650,10 @@ static void ESP32_fini(int reason)
   } else if (esp32_board == ESP32_S2_T8_V1_1) {
     pinMode(SOC_GPIO_PIN_T8_S2_PWR_EN, INPUT);
 
+#if !defined(CONFIG_IDF_TARGET_ESP32C3)
     esp_sleep_enable_ext1_wakeup(1ULL << SOC_GPIO_PIN_T8_S2_BUTTON,
                                  ESP_EXT1_WAKEUP_ALL_LOW);
+#endif
   }
 
   esp_deep_sleep_start();
@@ -1657,14 +1702,14 @@ static void* ESP32_getResetInfoPtr()
       else
                                   reset_info.reason = REASON_WDT_RST;
                                   break;
-#if !defined(CONFIG_IDF_TARGET_ESP32S2) && !defined(CONFIG_IDF_TARGET_ESP32S3)
+#if !defined(CONFIG_IDF_TARGET_ESP32S2) && !defined(CONFIG_IDF_TARGET_ESP32S3) && !defined(CONFIG_IDF_TARGET_ESP32C3)
     case SW_RESET               : reset_info.reason = REASON_SOFT_RESTART; break;
     case OWDT_RESET             : reset_info.reason = REASON_WDT_RST; break;
     case SDIO_RESET             : reset_info.reason = REASON_EXCEPTION_RST; break;
     case TGWDT_CPU_RESET        : reset_info.reason = REASON_WDT_RST; break;
     case SW_CPU_RESET           : reset_info.reason = REASON_SOFT_RESTART; break;
     case EXT_CPU_RESET          : reset_info.reason = REASON_EXT_SYS_RST; break;
-#endif /* CONFIG_IDF_TARGET_ESP32S2 */
+#endif /* CONFIG_IDF_TARGET_ESP32S2, CONFIG_IDF_TARGET_ESP32S3, CONFIG_IDF_TARGET_ESP32C3 */
     default                     : reset_info.reason = REASON_DEFAULT_RST;
   }
 
@@ -1684,14 +1729,14 @@ static String ESP32_getResetInfo()
     case RTCWDT_CPU_RESET       : return F("RTC Watch dog Reset CPU");
     case RTCWDT_BROWN_OUT_RESET : return F("Reset when the vdd voltage is not stable");
     case RTCWDT_RTC_RESET       : return F("RTC Watch dog reset digital core and rtc module");
-#if !defined(CONFIG_IDF_TARGET_ESP32S2) && !defined(CONFIG_IDF_TARGET_ESP32S3)
+#if !defined(CONFIG_IDF_TARGET_ESP32S2) && !defined(CONFIG_IDF_TARGET_ESP32S3) && !defined(CONFIG_IDF_TARGET_ESP32C3)
     case SW_RESET               : return F("Software reset digital core");
     case OWDT_RESET             : return F("Legacy watch dog reset digital core");
     case SDIO_RESET             : return F("Reset by SLC module, reset digital core");
     case TGWDT_CPU_RESET        : return F("Time Group reset CPU");
     case SW_CPU_RESET           : return F("Software reset CPU");
     case EXT_CPU_RESET          : return F("for APP CPU, reseted by PRO CPU");
-#endif /* CONFIG_IDF_TARGET_ESP32S2 */
+#endif /* CONFIG_IDF_TARGET_ESP32S2, CONFIG_IDF_TARGET_ESP32S3, CONFIG_IDF_TARGET_ESP32C3 */
     default                     : return F("No reset information available");
   }
 }
@@ -1710,14 +1755,14 @@ static String ESP32_getResetReason()
     case RTCWDT_CPU_RESET       : return F("RTCWDT_CPU_RESET");
     case RTCWDT_BROWN_OUT_RESET : return F("RTCWDT_BROWN_OUT_RESET");
     case RTCWDT_RTC_RESET       : return F("RTCWDT_RTC_RESET");
-#if !defined(CONFIG_IDF_TARGET_ESP32S2) && !defined(CONFIG_IDF_TARGET_ESP32S3)
+#if !defined(CONFIG_IDF_TARGET_ESP32S2) && !defined(CONFIG_IDF_TARGET_ESP32S3) && !defined(CONFIG_IDF_TARGET_ESP32C3)
     case SW_RESET               : return F("SW_RESET");
     case OWDT_RESET             : return F("OWDT_RESET");
     case SDIO_RESET             : return F("SDIO_RESET");
     case TGWDT_CPU_RESET        : return F("TGWDT_CPU_RESET");
     case SW_CPU_RESET           : return F("SW_CPU_RESET");
     case EXT_CPU_RESET          : return F("EXT_CPU_RESET");
-#endif /* CONFIG_IDF_TARGET_ESP32S2 */
+#endif /* CONFIG_IDF_TARGET_ESP32S2, CONFIG_IDF_TARGET_ESP32S3, CONFIG_IDF_TARGET_ESP32C3 */
     default                     : return F("NO_MEAN");
   }
 }
@@ -1873,7 +1918,9 @@ static void ESP32_Sound_tone(int hz, uint8_t volume)
 
 #endif /* old sound code */
 
+#if !defined(CONFIG_IDF_TARGET_ESP32C3)
 #include <toneAC.h>
+#endif
 
 static void ESP32_Buzzer_tone(int hz, int duration)
 {
@@ -1968,10 +2015,18 @@ static void ESP32_WiFi_set_param(int ndx, int value)
     ESP_ERROR_CHECK(esp_wifi_set_max_tx_power(ESP32_dBm_to_power_level[value]));
     break;
   case WIFI_PARAM_DHCP_LEASE_TIME:
+#if ESP_IDF_VERSION_MAJOR < 5
     tcpip_adapter_dhcps_option(
       (tcpip_adapter_dhcp_option_mode_t) TCPIP_ADAPTER_OP_SET,
       (tcpip_adapter_dhcp_option_id_t)   TCPIP_ADAPTER_IP_ADDRESS_LEASE_TIME,
       (void*) &lt, sizeof(lt));
+#else
+    esp_netif_dhcps_option(
+      esp_netif_get_handle_from_ifkey("WIFI_AP_DEF"),
+      ESP_NETIF_OP_SET,
+      ESP_NETIF_IP_ADDRESS_LEASE_TIME,
+      (void*) &lt, sizeof(lt));
+#endif
     break;
   default:
     break;
@@ -1981,14 +2036,22 @@ static void ESP32_WiFi_set_param(int ndx, int value)
 
 static IPAddress ESP32_WiFi_get_broadcast()
 {
-  tcpip_adapter_ip_info_t info;
   IPAddress broadcastIp;
-
+#if ESP_IDF_VERSION_MAJOR < 5
+  tcpip_adapter_ip_info_t info;
   if (WiFi.getMode() == WIFI_STA) {
     tcpip_adapter_get_ip_info(TCPIP_ADAPTER_IF_STA, &info);
   } else {
     tcpip_adapter_get_ip_info(TCPIP_ADAPTER_IF_AP, &info);
   }
+#else
+  esp_netif_ip_info_t info;
+  if (WiFi.getMode() == WIFI_STA) {
+    esp_netif_get_ip_info(esp_netif_get_handle_from_ifkey("WIFI_STA_DEF"), &info);
+  } else {
+    esp_netif_get_ip_info(esp_netif_get_handle_from_ifkey("WIFI_AP_DEF"), &info);
+  }
+#endif
   broadcastIp = ~info.netmask.addr | info.ip.addr;
 
   return broadcastIp;
@@ -2012,19 +2075,26 @@ static void ESP32_WiFi_transmit_UDP(int port, byte *buf, size_t size)
 
     break;
   case WIFI_AP:
-    wifi_sta_list_t stations;
-    ESP_ERROR_CHECK(esp_wifi_ap_get_sta_list(&stations));
-
-    tcpip_adapter_sta_list_t infoList;
-    ESP_ERROR_CHECK(tcpip_adapter_get_sta_list(&stations, &infoList));
-
-    while(i < infoList.num) {
-      ClientIP = infoList.sta[i++].ip.addr;
-
-      Uni_Udp.beginPacket(ClientIP, port);
-      Uni_Udp.write(buf, size);
-      Uni_Udp.endPacket();
+#if ESP_IDF_VERSION_MAJOR < 5
+    {
+      wifi_sta_list_t stations;
+      ESP_ERROR_CHECK(esp_wifi_ap_get_sta_list(&stations));
+      tcpip_adapter_sta_list_t infoList;
+      ESP_ERROR_CHECK(tcpip_adapter_get_sta_list(&stations, &infoList));
+      while(i < infoList.num) {
+        ClientIP = infoList.sta[i++].ip.addr;
+        Uni_Udp.beginPacket(ClientIP, port);
+        Uni_Udp.write(buf, size);
+        Uni_Udp.endPacket();
+      }
     }
+#else
+    /* IDF v5: tcpip_adapter STA list removed; use subnet broadcast instead */
+    ClientIP = ESP32_WiFi_get_broadcast();
+    Uni_Udp.beginPacket(ClientIP, port);
+    Uni_Udp.write(buf, size);
+    Uni_Udp.endPacket();
+#endif
     break;
   case WIFI_OFF:
   default:
@@ -2057,13 +2127,17 @@ static int ESP32_WiFi_clients_count()
   switch (mode)
   {
   case WIFI_AP:
-    wifi_sta_list_t stations;
-    ESP_ERROR_CHECK(esp_wifi_ap_get_sta_list(&stations));
-
-    tcpip_adapter_sta_list_t infoList;
-    ESP_ERROR_CHECK(tcpip_adapter_get_sta_list(&stations, &infoList));
-
-    return infoList.num;
+#if ESP_IDF_VERSION_MAJOR < 5
+    {
+      wifi_sta_list_t stations;
+      ESP_ERROR_CHECK(esp_wifi_ap_get_sta_list(&stations));
+      tcpip_adapter_sta_list_t infoList;
+      ESP_ERROR_CHECK(tcpip_adapter_get_sta_list(&stations, &infoList));
+      return infoList.num;
+    }
+#else
+    return (int) WiFi.softAPgetStationNum();
+#endif
   case WIFI_STA:
   default:
     return -1; /* error */
@@ -2099,6 +2173,10 @@ static void ESP32_SPI_begin()
     case ESP32_TTGO_T_BEAM_SUPREME:
       SPI.begin(SOC_GPIO_PIN_S3_SCK,  SOC_GPIO_PIN_S3_MISO,
                 SOC_GPIO_PIN_S3_MOSI, SOC_GPIO_PIN_S3_SS);
+      break;
+    case ESP32_RADIOMASTER_XR1:
+      SPI.begin(SOC_GPIO_PIN_ELRS_SCK,  SOC_GPIO_PIN_ELRS_MISO,
+                SOC_GPIO_PIN_ELRS_MOSI, SOC_GPIO_PIN_ELRS_SS);
       break;
     default:
       SPI.begin(SOC_GPIO_PIN_SCK,  SOC_GPIO_PIN_MISO,
@@ -2176,6 +2254,14 @@ static void ESP32_swSer_begin(unsigned long baud)
     Serial_GNSS_In.begin(baud, SERIAL_IN_BITS,
                          SOC_GPIO_PIN_S3_GNSS_RX,
                          SOC_GPIO_PIN_S3_GNSS_TX);
+
+  } else if (hw_info.model == SOFTRF_MODEL_NANO) {
+
+    Serial.println(F("INFO: RadioMaster XR1 (Nano) is detected."));
+
+    Serial_GNSS_In.begin(baud, SERIAL_IN_BITS,
+                         SOC_GPIO_PIN_ELRS_MAV_RX,
+                         SOC_GPIO_PIN_ELRS_MAV_TX);
 
   } else {
     if (esp32_board == ESP32_TTGO_T_WATCH) {
@@ -2755,6 +2841,8 @@ static void ESP32_Battery_setup()
     calibrate_voltage(ADC1_GPIO9_CHANNEL);
 #elif defined(CONFIG_IDF_TARGET_ESP32S3)
     calibrate_voltage(ADC1_GPIO2_CHANNEL);
+#elif defined(CONFIG_IDF_TARGET_ESP32C3)
+    /* XR1 has no battery voltage sense ADC — nothing to calibrate */
 #else
 #error "This ESP32 family build variant is not supported!"
 #endif /* CONFIG_IDF_TARGET_ESP32 */
@@ -3459,7 +3547,7 @@ IODev_ops_t ESP32S2_USBSerial_ops = {
   ESP32S2_USB_flushTXD
 };
 #endif /* USE_USB_HOST || ARDUINO_USB_CDC_ON_BOOT */
-#endif /* CONFIG_IDF_TARGET_ESP32S2 */
+#endif /* CONFIG_IDF_TARGET_ESP32S2, CONFIG_IDF_TARGET_ESP32S3, CONFIG_IDF_TARGET_ESP32C3 */
 
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
 static bool ESP32_ADB_setup()
@@ -3569,7 +3657,10 @@ const SoC_ops_t ESP32_ops = {
 #elif defined(CONFIG_IDF_TARGET_ESP32S3)
   SOC_ESP32S3,
   "ESP32-S3",
-#endif /* CONFIG_IDF_TARGET_ESP32-S2-S3 */
+#elif defined(CONFIG_IDF_TARGET_ESP32C3)
+  SOC_ESP32C3,
+  "ESP32-C3",
+#endif /* CONFIG_IDF_TARGET_ESP32/S2/S3/C3 */
   ESP32_setup,
   ESP32_post_init,
   ESP32_loop,
@@ -3594,11 +3685,11 @@ const SoC_ops_t ESP32_ops = {
   ESP32_SPI_begin,
   ESP32_swSer_begin,
   ESP32_swSer_enableRx,
-#if !defined(CONFIG_IDF_TARGET_ESP32S2)
+#if !defined(CONFIG_IDF_TARGET_ESP32S2) && !defined(CONFIG_IDF_TARGET_ESP32C3)
   &ESP32_Bluetooth_ops,
 #else
   NULL,
-#endif /* CONFIG_IDF_TARGET_ESP32S2 */
+#endif /* CONFIG_IDF_TARGET_ESP32S2, CONFIG_IDF_TARGET_ESP32C3 */
 #if (defined(CONFIG_IDF_TARGET_ESP32S2) || defined(CONFIG_IDF_TARGET_ESP32S3)) && \
    (ARDUINO_USB_CDC_ON_BOOT || defined(USE_USB_HOST))
   &ESP32S2_USBSerial_ops,

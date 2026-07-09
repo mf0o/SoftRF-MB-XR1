@@ -32,7 +32,7 @@
 #include "../../TrafficHelper.h"
 
 const rf_proto_desc_t uat978_proto_desc = {
-  "UAT",
+  .name = "UAT",
   .type            = RF_PROTOCOL_ADSB_UAT,
   .modulation_type = RF_MODULATION_TYPE_2FSK,
   .preamble_type   = UAT978_PREAMBLE_TYPE,

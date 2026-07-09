@@ -19,11 +19,13 @@
 #ifndef OLEDHELPER_H
 #define OLEDHELPER_H
 
-#include <U8x8lib.h>
-extern U8X8 *u8x8;
-
 #define SSD1306_OLED_I2C_ADDR   0x3C
 #define SH1106_OLED_I2C_ADDR    0x3C /* 0x3D */
+
+#if defined(USE_OLED)
+
+#include <U8x8lib.h>
+extern U8X8 *u8x8;
 
 #define isTimeToOLED()          (millis() - OLEDTimeMarker > 500)
 
@@ -36,6 +38,20 @@ void OLED_info3(int, char *, char *, char *);
 void OLED_Next_Page(void);
 void OLED_msg(const char *msg1, const char *msg2);
 void OLED_no_msg(void);
+
+#else /* !USE_OLED */
+
+#define isTimeToOLED() false
+static inline void OLED_loop(void) {}
+static inline void OLED_fini(int x) {}
+static inline void OLED_info1(void) {}
+static inline void OLED_info2(void) {}
+static inline void OLED_info3(int a, char *b, char *c, char *d) {}
+static inline void OLED_Next_Page(void) {}
+static inline void OLED_msg(const char *a, const char *b) {}
+static inline void OLED_no_msg(void) {}
+
+#endif /* USE_OLED */
 
 extern const char *ISO3166_CC[];
 extern const char SoftRF_text1[];

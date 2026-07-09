@@ -60,6 +60,6 @@ extern _CONST int __month_lengths[2][MONSPERYEAR];
 #define TZ_UNLOCK __tz_unlock()
 #endif
 
-void _EXFUN(__tz_lock,(_VOID));
-void _EXFUN(__tz_unlock,(_VOID));
+void __tz_lock(void);
+void __tz_unlock(void);
 

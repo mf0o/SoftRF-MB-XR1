@@ -297,7 +297,8 @@ enum
 	SOFTRF_MODE_RECEIVER,
 	SOFTRF_MODE_CASUAL,
 	SOFTRF_MODE_GPSBRIDGE,   // 9
-	SOFTRF_MODE_MORENMEA     // obsolete
+	SOFTRF_MODE_MORENMEA,    // obsolete
+	SOFTRF_MODE_VARIO        // 11
 };
 
 #define SOFTRF_MODE_EEPROM 16     // avoid flash file system

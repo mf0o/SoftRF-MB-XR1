@@ -32,7 +32,11 @@ void WiFi_fini()    {}
 #include "GNSS.h"
 #include "Settings.h"
 #include "WiFi.h"
+#if ESP_IDF_VERSION_MAJOR < 5
 #include "tcpip_adapter.h"
+#else
+#include "esp_netif.h"
+#endif
 #include "../TrafficHelper.h"
 #include "RF.h"
 #include "../ui/Web.h"
@@ -227,14 +231,24 @@ void Raw_Transmit_UDP()
 // Extend DHCP Lease time - check and set
 #if defined(ESP32)
 void printLeaseTime(){
+#if ESP_IDF_VERSION_MAJOR < 5
     uint32_t leaseTime = 0;
     if(!tcpip_adapter_dhcps_option(TCPIP_ADAPTER_OP_GET,
             TCPIP_ADAPTER_IP_ADDRESS_LEASE_TIME, (void*)&leaseTime, 4)){
-      Serial.printf("DHCPS Lease Time: %u\r\n", leaseTime);
+        Serial.printf("DHCPS Lease Time: %u\r\n", leaseTime);
     }
+#else
+    uint32_t leaseTime = 0;
+    esp_netif_t *ap = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
+    if (ap && !esp_netif_dhcps_option(ap, ESP_NETIF_OP_GET,
+            ESP_NETIF_IP_ADDRESS_LEASE_TIME, (void*)&leaseTime, 4)) {
+        Serial.printf("DHCPS Lease Time: %u\r\n", leaseTime);
+    }
+#endif
 }
 void setLeaseTime(){
     uint32_t lease_time = 24*60; // 24 hours
+#if ESP_IDF_VERSION_MAJOR < 5
     tcpip_adapter_dhcps_stop(TCPIP_ADAPTER_IF_AP);
     tcpip_adapter_dhcps_option(
       (tcpip_adapter_dhcp_option_mode_t)TCPIP_ADAPTER_OP_SET,
@@ -242,6 +256,16 @@ void setLeaseTime(){
       (void*)&lease_time, sizeof(uint32_t)
     );
     tcpip_adapter_dhcps_start(TCPIP_ADAPTER_IF_AP);
+#else
+    esp_netif_t *ap = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
+    if (ap) {
+        esp_netif_dhcps_stop(ap);
+        esp_netif_dhcps_option(ap, ESP_NETIF_OP_SET,
+            ESP_NETIF_IP_ADDRESS_LEASE_TIME,
+            (void*)&lease_time, sizeof(uint32_t));
+        esp_netif_dhcps_start(ap);
+    }
+#endif
 }
 #endif
 

@@ -24,7 +24,7 @@ License along with NeoPixel.  If not, see
 <http://www.gnu.org/licenses/>.
 -------------------------------------------------------------------------*/
 
-#if defined(ARDUINO_ARCH_ESP8266) || defined(ARDUINO_ARCH_ESP32)
+#if defined(ARDUINO_ARCH_ESP8266) || (defined(ARDUINO_ARCH_ESP32) && !defined(ARDUINO_ESP32C3_DEV))
 
 #include <Arduino.h>
 #if defined(ARDUINO_ARCH_ESP8266)

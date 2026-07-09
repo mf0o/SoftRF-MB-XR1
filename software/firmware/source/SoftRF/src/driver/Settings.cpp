@@ -670,15 +670,15 @@ void Adjust_Settings()
       // do not send or receive text info if hiding
       settings->nmea_t  &= ~NMEA_T_PFLAM;
       settings->nmea2_t &= ~NMEA_T_PFLAM;
+  } else {
+      // ensure FLARM text output is enabled for FLARM protocols
+      if (settings->rf_protocol == RF_PROTOCOL_LATEST ||
+          settings->rf_protocol == RF_PROTOCOL_LEGACY) {
+          settings->nmea_t  |= NMEA_T_PFLAM;
+          settings->nmea2_t |= NMEA_T_PFLAM;
+      }
   }
-  if (settings->nmea_out == DEST_UART || settings->nmea_out == DEST_USB) {
-      if (settings->baud_rate != BAUD_DEFAULT && settings->baud_rate < BAUD_38400)
-          settings->nmea_t  &= ~NMEA_T_PFLAM;
-  }
-  if (settings->nmea_out2 == DEST_UART || settings->nmea_out2 == DEST_USB) {
-      if (settings->baud_rate != BAUD_DEFAULT && settings->baud_rate < BAUD_38400)
-          settings->nmea2_t &= ~NMEA_T_PFLAM;
-  }
+  /* PFLAM messages are infrequent (~1 per 37 s), so baud rate is no constraint */
 
 }
 

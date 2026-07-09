@@ -1061,7 +1061,7 @@ static void sx1262_shutdown()
 
 #if defined(INCLUDE_LR11X0)
 
-LR1110  *radio_lr1110;
+LR1121  *radio_lr1110;
 
 static bool lr1110_probe(void);
 static int16_t lr1110_setup(const rf_proto_desc_t*, bool);
@@ -1069,6 +1069,8 @@ static void lr1110_setfreq(uint32_t);
 static uint8_t lr1110_receive(uint8_t *packet);
 static int16_t lr1110_transmit(uint8_t *packet, size_t length);
 static void lr1110_shutdown(void);
+
+static bool xr1_useHp = false;  // tracks HP PA selection for debug reporting per TX
 
 const rfchip_ops_t lr1110_ops = {
   RF_IC_LR1110,
@@ -1274,6 +1276,11 @@ bool lr1110_probe()
     Vtcxo = 3.3;
     break;
 
+  case SOFTRF_MODEL_NANO:
+    /* RadioMaster XR1: LR1121 uses XTAL, not TCXO */
+    Vtcxo = 0.0;
+    break;
+
   case SOFTRF_MODEL_CARD:
     // Seeed T1000E
   default:
@@ -1284,9 +1291,9 @@ bool lr1110_probe()
   uint32_t irq  = (lmic_pins.dio[0] == LMIC_UNUSED_PIN) ? RADIOLIB_NC : lmic_pins.dio[0];
   uint32_t busy = (lmic_pins.busy   == LMIC_UNUSED_PIN) ? RADIOLIB_NC : lmic_pins.busy;
   mod = new Module(lmic_pins.nss, irq, lmic_pins.rst, busy, RadioSPI);
-  radio_lr1110 = new LR1110(mod);
+  radio_lr1110 = new LR1121(mod);
   float freq = 0.000001f * (float) RF_FreqPlan.getChanFrequency(0);
-  int state = radio_lr1110->beginGFSK(freq, 4.8, 5.0, 156.2, 10, 16, Vtcxo, false);
+  int state = radio_lr1110->beginGFSK(freq, 4.8, 5.0, 156.2, 10, 16, Vtcxo);
   (void)radio_lr1110->setCRC(0);
   if (state == RADIOLIB_ERR_NONE) {
     //Serial.println(F("Found LR1110"));
@@ -1360,12 +1367,16 @@ Serial.println("Re-setting-up radio");
     if (rf_protocol->modulation_type == RF_MODULATION_TYPE_2FSK) {
       uint8_t *syncword = (uint8_t *) rf_protocol->syncword;
       uint8_t syncword_size = rf_protocol->syncword_size;
-      if (tx == false) {   // for rx skip some leading sync bytes
-          syncword += rf_protocol->syncword_skip;
-          syncword_size -= rf_protocol->syncword_skip;
+      // TX: send the FULL syncword (incl. leading 0x55 0x99) — commercial FLARM
+      // (Skytraxx) requires the 0x99. RX: skip leading bytes so our own detector
+      // matches the 6-byte form. Matches the working SoftRF-T1000 fork (TX full, RX skip).
+      if (tx == false) {
+        syncword += rf_protocol->syncword_skip;
+        syncword_size -= rf_protocol->syncword_skip;
       }
       rl_state = radio_lr1110->setSyncWord(syncword, (size_t) syncword_size);
-      //rl_state = radio_lr1110->fixedPacketLengthMode(pkt_size);
+      // setSyncWord() clobbers fixedPacketLengthMode to MAX(255) — restore it
+      rl_state = radio_lr1110->fixedPacketLengthMode(pkt_size);
     }
     prev_tx = tx;
     return RADIOLIB_ERR_NONE;
@@ -1417,7 +1428,7 @@ Serial.println("Re-setting-up radio");
     if (! prev_lora) {       // need to switch to LORA (FANET) (probe() left in FSK mode)
 
     rl_state = radio_lr1110->begin(cur_freq, bw, (uint8_t)7, (uint8_t)5,
-                   rf_protocol->syncword[0], tx_power, (uint16_t)8, Vtcxo, fast);
+                   rf_protocol->syncword[0], tx_power, (uint16_t)8, Vtcxo);
     if (rl_state != RADIOLIB_ERR_NONE) {
           Serial.print(F("[LR1110] LORA begin() error: "));
           Serial.println(rl_state);
@@ -1516,12 +1527,12 @@ Serial.println(RF_FreqPlan.Protocol);
     if (rf_protocol->type == RF_PROTOCOL_P3I)
         preamble_size = (tx ? (((uint16_t)rf_protocol->preamble_size) << 3) : 16);   // what Pawel does
     else
-        preamble_size = (tx ? (((uint16_t)rf_protocol->preamble_size) << 3) : 0);    // what Pawel does
+        preamble_size = ((uint16_t)rf_protocol->preamble_size) << 3;  // always correct — RX preamble=0 left TX with no preamble
     //rl_state = radio_lr1110->setPreambleLength(preamble_size);
 
     if (! prev_fsk) {  // need to switch to FSK
 
-    rl_state = radio_lr1110->beginGFSK(cur_freq, br, fdev, bw, tx_power, preamble_size, Vtcxo, fast);
+    rl_state = radio_lr1110->beginGFSK(cur_freq, br, fdev, bw, tx_power, preamble_size, Vtcxo, true);
     if (rl_state != RADIOLIB_ERR_NONE) {
           Serial.println(F("[LR1110] FSK begin() error!"));
           prev_protocol = NULL;
@@ -1552,9 +1563,12 @@ Serial.println(RF_FreqPlan.Protocol);
 
     uint8_t *syncword = (uint8_t *) rf_protocol->syncword;
     uint8_t syncword_size = rf_protocol->syncword_size;
-    if (tx == false) {   // for rx skip some leading sync bytes
-        syncword += rf_protocol->syncword_skip;
-        syncword_size -= rf_protocol->syncword_skip;
+    // TX: send the FULL syncword (incl. leading 0x55 0x99) — commercial FLARM
+    // (Skytraxx) requires the 0x99. RX: skip leading bytes so our own detector
+    // matches the 6-byte form. Matches the working SoftRF-T1000 fork (TX full, RX skip).
+    if (tx == false) {
+      syncword += rf_protocol->syncword_skip;
+      syncword_size -= rf_protocol->syncword_skip;
     }
 
     rl_state = radio_lr1110->setCRC(0);
@@ -1572,6 +1586,8 @@ Serial.println(RF_FreqPlan.Protocol);
     } else {
       rl_state = radio_lr1110->setSyncWord((uint8_t *) syncword, (size_t) syncword_size);
     }
+    // setSyncWord() clobbers fixedPacketLengthMode to MAX(255) — restore it
+    rl_state = radio_lr1110->fixedPacketLengthMode(pkt_size);
 
     break;   // end of case FSK
 
@@ -1593,6 +1609,18 @@ Serial.println(RF_FreqPlan.Protocol);
     {
       bool useHp = (tx_power > 14);
       //rl_state = radio_lr1110->setOutputPower(tx_power, useHp, useHp, 0x04, 0x07, lr11xx_roundRampTime(48) - 0x03);
+      rl_state = radio_lr1110->setOutputPower(tx_power, useHp);
+    }
+    break;
+
+  case SOFTRF_MODEL_NANO:
+    /* RadioMaster XR1: SKY13373 sub-GHz switch on DIO7/DIO8, AT2401C 2.4GHz PA on DIO5/DIO6 */
+    /* XR1 LR1121 sub-GHz antenna is wired to RFO_HP, not RFO_LP — force HP PA for sub-GHz */
+    radio_lr1110->setRfSwitchTable(rfswitch_dio_pins_radiomaster, rfswitch_table_radiomaster);
+    {
+      bool useHp = !high;  // sub-GHz: HP PA (RFO_HP); 2.4GHz uses paSel=2 via highFreq
+      xr1_useHp = useHp;
+      Serial.printf("[XR1 PA] useHp=%d high=%d pwr=%d\r\n", useHp, high, tx_power);
       rl_state = radio_lr1110->setOutputPower(tx_power, useHp);
     }
     break;
@@ -1703,13 +1731,33 @@ if (settings->debug_flags & DEBUG_DEEPER2) {
 
 static int16_t lr1110_transmit(uint8_t *packet, size_t length)
 {
-  int rl_state = lr1110_setup(curr_tx_protocol_ptr, true);
+  int setup_state = lr1110_setup(curr_tx_protocol_ptr, true);
+  int tx_state    = -1000;
 
-  if (rl_state == RADIOLIB_ERR_NONE)
-      rl_state = radio_lr1110->transmit(packet, length,
+  if (setup_state == RADIOLIB_ERR_NONE) {
+      // mb debug: check DIO9 (GPIO1) before TX — if already HIGH, a stale IRQ exists
+      if (curr_tx_protocol_ptr->modulation_type == RF_MODULATION_TYPE_2FSK) {
+          uint8_t gpio1_pre = digitalRead(lmic_pins.dio[0]);
+          if (gpio1_pre) {
+              Serial.printf("[TX PRE] DIO9 already HIGH before transmit!\r\n");
+          }
+      }
+      tx_state = radio_lr1110->transmit(packet, length,
                            (uint8_t) 0, (uint8_t) curr_tx_protocol_ptr->air_time);
+  }
 
-  return (rl_state);
+  {
+      char _buf[64];
+      const char *mod = (curr_tx_protocol_ptr->modulation_type == RF_MODULATION_TYPE_2FSK)
+                        ? "FSK" : "LORA";
+      snprintf(_buf, sizeof(_buf),
+          "[%s TX] setup=%d tx=%d len=%d proto=%d hp=%d\r\n",
+          mod, setup_state, tx_state, (int)length, (int)curr_tx_protocol_ptr->type, (int)xr1_useHp);
+      Serial.print(_buf);
+      Serial1.print(_buf);
+  }
+
+  return (setup_state != RADIOLIB_ERR_NONE) ? setup_state : tx_state;
 }
 
 static void lr1110_shutdown()

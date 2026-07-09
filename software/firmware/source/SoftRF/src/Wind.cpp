@@ -18,7 +18,7 @@
 
 #include <math.h>
 
-#if defined(ESP32)
+#if defined(ESP32) && !defined(CONFIG_IDF_TARGET_ESP32C3)
 #include <toneAC.h>
 #endif
 

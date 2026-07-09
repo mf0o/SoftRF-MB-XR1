@@ -61,6 +61,8 @@
 #undef  SerialOutput
 #define SerialOutput            Serial0
 #endif /* ARDUINO_USB_CDC_ON_BOOT */
+#elif defined(CONFIG_IDF_TARGET_ESP32C3)
+#define UATSerial               Serial
 #else
 #error "This ESP32 family build variant is not supported!"
 #endif /* CONFIG_IDF_TARGET_ESP32 */
@@ -77,8 +79,8 @@
 
 #define LED_STATE_ON            HIGH  // when LED is lit // actually differs between T-Beam 0.7 and 1.x
 
-#if defined(CONFIG_IDF_TARGET_ESP32S3)
-/* Adafruit_NeoPixel still has "flickering" issue of ESP32 caused by 1 ms scheduler */
+#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32C3)
+/* NeoPixelBus I2S method requires the original ESP32 DPort/I2S peripheral */
 #define USE_ADAFRUIT_NEO_LIBRARY
 
 #else
@@ -128,6 +130,8 @@ extern Adafruit_NeoPixel strip;
 #define SOC_GPIO_PIN_LED        7
 #elif defined(CONFIG_IDF_TARGET_ESP32S3)
 #define SOC_GPIO_PIN_LED        SOC_UNUSED_PIN /* TBD 14? */
+#elif defined(CONFIG_IDF_TARGET_ESP32C3)
+#define SOC_GPIO_PIN_LED        8  /* RadioMaster XR1: NeoPixel on GPIO 8 */
 #else
 #error "This ESP32 family build variant is not supported!"
 #endif
@@ -374,6 +378,36 @@ extern Adafruit_NeoPixel strip;
 
 // extern gpio_num_t middle_button_pin;  // for T-Beam v1.x
 
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+/* RadioMaster XR1 (ESP32-C3 + LR1121) */
+
+/* toneAC stubs: XR1 has no buzzer and the toneAC library targets original ESP32 only */
+static inline void toneAC(unsigned long, uint8_t = 10, unsigned long = 0, uint8_t = 0) {}
+static inline void toneAC_setup(uint8_t, uint8_t) {}
+static inline void noToneAC() {}
+static inline void toneACStop() {}
+
+#define SOC_GPIO_PIN_ELRS_MOSI          4
+#define SOC_GPIO_PIN_ELRS_MISO          5
+#define SOC_GPIO_PIN_ELRS_SCK           6
+#define SOC_GPIO_PIN_ELRS_SS            7
+#define SOC_GPIO_PIN_ELRS_BUSY          3
+#define SOC_GPIO_PIN_ELRS_RST           2
+#define SOC_GPIO_PIN_ELRS_DIO9          1
+#define SOC_GPIO_PIN_ELRS_PIXEL         8
+#define SOC_GPIO_PIN_ELRS_BUTTON        9
+#define SOC_GPIO_PIN_ELRS_CONS_RX       18
+#define SOC_GPIO_PIN_ELRS_CONS_TX       19
+#define SOC_GPIO_PIN_ELRS_MAV_RX        20
+#define SOC_GPIO_PIN_ELRS_MAV_TX        21
+
+/* ESP32-C3 has one I2C bus; alias Wire1→Wire for T-Beam/baro probe code */
+#define Wire1 Wire
+
+/* VSPI/HSPI: defined via #ifndef guards in each .cpp that needs them */
+
+#endif /* CONFIG_IDF_TARGET_ESP32C3 */
+
 extern WebServer server;
 
 enum rst_reason {
@@ -395,6 +429,7 @@ enum esp32_board_id {
   ESP32_TTGO_T_WATCH,
   ESP32_S2_T8_V1_1,
   ESP32_S3_DEVKIT,
+  ESP32_RADIOMASTER_XR1,
 };
 
 /* https://github.com/espressif/usb-pids/blob/main/allocated-pids.txt#L313 */
@@ -433,10 +468,14 @@ struct rst_info {
 
 #define NMEA_TCP_SERVICE
 #define USE_NMEALIB
+#if !defined(ARDUINO_ESP32C3_DEV)
 #define USE_OLED
+#endif
 #define EXCLUDE_OLED_049
 //#define EXCLUDE_OLED_BARO_PAGE
+#if !defined(ARDUINO_ESP32C3_DEV)
 #define USE_TFT
+#endif
 
 #define USE_NMEA_CFG
 #define USE_BASICMAC
