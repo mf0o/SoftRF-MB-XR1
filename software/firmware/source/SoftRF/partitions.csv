@@ -1,0 +1,17 @@
+# SoftRF XR1 (ESP32-C3, 4 MB flash) — OTA-capable partition table.
+#
+# Pins the "Minimal SPIFFS (1.9MB APP with OTA / ~190KB SPIFFS)" layout so the
+# built-in web firmware update works. The arduino-esp32 core uses a partitions.csv
+# in the sketch folder in preference to the Tools > Partition Scheme menu, so this
+# guarantees two app slots (ota_0 / ota_1) regardless of the menu selection.
+#
+# OTA needs TWO app partitions each >= the app size (~1.58 MB); each slot here is
+# 1.9 MB. Do NOT use a "No OTA" scheme — it has a single app slot and OTA fails.
+#
+# Name,     Type, SubType,  Offset,   Size,     Flags
+nvs,        data, nvs,      0x9000,   0x5000,
+otadata,    data, ota,      0xe000,   0x2000,
+app0,       app,  ota_0,    0x10000,  0x1E0000,
+app1,       app,  ota_1,    0x1F0000, 0x1E0000,
+spiffs,     data, spiffs,   0x3D0000, 0x20000,
+coredump,   data, coredump, 0x3F0000, 0x10000,

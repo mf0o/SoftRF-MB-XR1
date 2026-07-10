@@ -13,6 +13,11 @@
  *             |        |    decimal degrees (signed)
  *             |        max 31 chars
  *             Unix epoch seconds (UTC)
+ *
+ * System commands (one-shot) use a separate sentence:
+ *   $PVCMD,<command>[,args]*XX\r\n
+ *     OFF  — power off (deep sleep). On the ESP32-C3 a power-cycle restarts it.
+ *   (extensible: add REBOOT/etc. in parse_pvcmd())
  */
 
 #ifndef VARIOHELPER_H

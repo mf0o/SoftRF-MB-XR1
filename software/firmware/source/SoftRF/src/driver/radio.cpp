@@ -1070,8 +1070,6 @@ static uint8_t lr1110_receive(uint8_t *packet);
 static int16_t lr1110_transmit(uint8_t *packet, size_t length);
 static void lr1110_shutdown(void);
 
-static bool xr1_useHp = false;  // tracks HP PA selection for debug reporting per TX
-
 const rfchip_ops_t lr1110_ops = {
   RF_IC_LR1110,
   "LR1110",
@@ -1619,8 +1617,6 @@ Serial.println(RF_FreqPlan.Protocol);
     radio_lr1110->setRfSwitchTable(rfswitch_dio_pins_radiomaster, rfswitch_table_radiomaster);
     {
       bool useHp = !high;  // sub-GHz: HP PA (RFO_HP); 2.4GHz uses paSel=2 via highFreq
-      xr1_useHp = useHp;
-      Serial.printf("[XR1 PA] useHp=%d high=%d pwr=%d\r\n", useHp, high, tx_power);
       rl_state = radio_lr1110->setOutputPower(tx_power, useHp);
     }
     break;
@@ -1735,26 +1731,8 @@ static int16_t lr1110_transmit(uint8_t *packet, size_t length)
   int tx_state    = -1000;
 
   if (setup_state == RADIOLIB_ERR_NONE) {
-      // mb debug: check DIO9 (GPIO1) before TX — if already HIGH, a stale IRQ exists
-      if (curr_tx_protocol_ptr->modulation_type == RF_MODULATION_TYPE_2FSK) {
-          uint8_t gpio1_pre = digitalRead(lmic_pins.dio[0]);
-          if (gpio1_pre) {
-              Serial.printf("[TX PRE] DIO9 already HIGH before transmit!\r\n");
-          }
-      }
       tx_state = radio_lr1110->transmit(packet, length,
                            (uint8_t) 0, (uint8_t) curr_tx_protocol_ptr->air_time);
-  }
-
-  {
-      char _buf[64];
-      const char *mod = (curr_tx_protocol_ptr->modulation_type == RF_MODULATION_TYPE_2FSK)
-                        ? "FSK" : "LORA";
-      snprintf(_buf, sizeof(_buf),
-          "[%s TX] setup=%d tx=%d len=%d proto=%d hp=%d\r\n",
-          mod, setup_state, tx_state, (int)length, (int)curr_tx_protocol_ptr->type, (int)xr1_useHp);
-      Serial.print(_buf);
-      Serial1.print(_buf);
   }
 
   return (setup_state != RADIOLIB_ERR_NONE) ? setup_state : tx_state;

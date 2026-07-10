@@ -212,22 +212,27 @@ int16_t LR11x0::transmit(const uint8_t* data, size_t len, uint8_t addr, uint8_t 
   RADIOLIB_ASSERT(state);
 
   // wait for packet transmission or timeout
+  // mb: poll BOTH the DIO IRQ pin AND the IRQ status register. On the XR1 (LR1121)
+  // the TX_DONE edge on the DIO pin is intermittently missed, which used to cause
+  // false tx=-5 (RADIOLIB_ERR_TX_TIMEOUT) even though the packet was sent. Reading
+  // the status register catches the completion the pin missed.
   RadioLibTime_t start = this->mod->hal->millis();
+  RadioLibTime_t lastPoll = start;
   while(!this->mod->hal->digitalRead(this->mod->getIrq())) {
     this->mod->hal->yield();
-    if(this->mod->hal->millis() - start > timeout) {
-      // mb: re-check GPIO after yield() — WiFi tasks can hold CPU longer than the timeout,
-      // so TX_DONE may have fired during yield. If IRQ is now high, TX completed.
-      uint8_t gpioNow = this->mod->hal->digitalRead(this->mod->getIrq());
-      if(gpioNow) {
-        break;
+    RadioLibTime_t nowt = this->mod->hal->millis();
+    // check the IRQ status register roughly every 2 ms in case the DIO edge was missed
+    if(nowt - lastPoll >= 2) {
+      lastPoll = nowt;
+      if(this->getIrqStatus() & RADIOLIB_LR11X0_IRQ_TX_DONE) {
+        return(finishTransmit());
       }
-      // mb: read IRQ status register before finishTransmit() clears it
-      if(modem == RADIOLIB_LR11X0_PACKET_TYPE_GFSK) {
-        uint32_t irqStatus = this->getIrqStatus();
-        uint32_t elapsed = (uint32_t)(this->mod->hal->millis() - start);
-        Serial.printf("[TX DBG] timeout! elapsed=%lums IRQ=0x%08X GPIO1=%d\r\n",
-            (unsigned long)elapsed, (unsigned int)irqStatus, (int)gpioNow);
+    }
+    if(nowt - start > timeout) {
+      // final salvage: the packet may have gone out even though the DIO edge and
+      // the periodic polls both missed the TX_DONE flag
+      if(this->getIrqStatus() & RADIOLIB_LR11X0_IRQ_TX_DONE) {
+        return(finishTransmit());
       }
       finishTransmit();
       return(RADIOLIB_ERR_TX_TIMEOUT);

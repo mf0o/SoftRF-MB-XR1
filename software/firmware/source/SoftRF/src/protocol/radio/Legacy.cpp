@@ -1104,28 +1104,12 @@ Serial.printf("RF_time=%d but should be %d\r\n", (uint32_t) RF_time, timestamp);
     }
 #endif
 
-    /* DEBUG: dump the fully-built packet BEFORE encryption, plus sizeof/offset info.
-       If bytes 8-23 here are not fresh field data (aircraft_type/alt/lat/lon), the
-       latest_packet_t bitfield serialization is broken on this target. */
-    {
-      uint8_t *rawp = (uint8_t *) pkt_buffer;
-      char _pdbg[128];
-      snprintf(_pdbg, sizeof(_pdbg),
-          "[PLAIN] sz=%u ac=%u alt=%ld ln="
-          "%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X\r\n",
-          (unsigned) sizeof(latest_packet_t), (unsigned) pkt->aircraft_type,
-          (long) aircraft->altitude,
-          rawp[8],rawp[9],rawp[10],rawp[11],rawp[12],rawp[13],rawp[14],rawp[15],
-          rawp[16],rawp[17],rawp[18],rawp[19],rawp[20],rawp[21],rawp[22],rawp[23]);
-      Serial.print(_pdbg);
-      Serial_GNSS_In.print(_pdbg);
-    }
-
     /* Barrier: force all latest_packet_t field stores above to be committed to memory
        before the encryption reads pkt_buffer through an incompatible (uint32_t*) pointer.
        Without this, strict-aliasing dead-store elimination on ESP32-C3 GCC -O2 drops the
        payload stores (bytes 9-23), leaving the previous packet's ciphertext to be
-       re-encrypted. See also: build with -fno-strict-aliasing for Legacy.cpp. */
+       re-encrypted. Belt-and-suspenders: the build also uses -fno-strict-aliasing
+       (build_opt.h), which covers legacy_encode()/adsl_encode() with the same hazard. */
     asm volatile("" ::: "memory");
 
     /* encrypt packet */

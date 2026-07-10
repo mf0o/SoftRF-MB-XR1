@@ -887,32 +887,6 @@ void vario()
     ThisAircraft.airborne  = 1; /* $PVARIO = in the air; skip this_airborne() ramp-up */
 
     size_t vario_tx_size = RF_Encode(&ThisAircraft, true);
-    static uint32_t last_vario_dbg = 0;
-    if (vario_tx_size > 0 || millis() > last_vario_dbg + 2000) {
-      last_vario_dbg = millis();
-      char _dbg[128];
-      snprintf(_dbg, sizeof(_dbg),
-          "[VARIO] tx=%u proto=%d air=%d lat=%.3f epoch=%lu\r\n",
-          (unsigned)vario_tx_size, (int)current_TX_protocol,
-          (int)ThisAircraft.airborne,
-          ThisAircraft.latitude, (unsigned long)OurTime);
-      Serial.print(_dbg);          /* UART0 */
-      Serial_GNSS_In.print(_dbg); /* UART1 / GPIO20-21 — whichever reaches the adapter */
-    }
-    if (vario_tx_size == 24 && current_TX_protocol == RF_PROTOCOL_LATEST) {
-      char _fdbg[96];
-      uint8_t *bp = TxBuffer;
-      snprintf(_fdbg, sizeof(_fdbg),
-          "[FLM] %lu %06X %02X%02X%02X%02X%02X%02X%02X%02X"
-          "%02X%02X%02X%02X%02X%02X%02X%02X"
-          "%02X%02X%02X%02X%02X%02X%02X%02X\r\n",
-          (unsigned long)OurTime, (unsigned)ThisAircraft.addr,
-          bp[0],bp[1],bp[2],bp[3],bp[4],bp[5],bp[6],bp[7],
-          bp[8],bp[9],bp[10],bp[11],bp[12],bp[13],bp[14],bp[15],
-          bp[16],bp[17],bp[18],bp[19],bp[20],bp[21],bp[22],bp[23]);
-      Serial.print(_fdbg);
-      Serial_GNSS_In.print(_fdbg);
-    }
     RF_Transmit(vario_tx_size, true);
   }
 
